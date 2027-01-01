@@ -12,7 +12,7 @@ label{display:block;margin-bottom:10px;flex:1}label input,label select,.full{dis
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}.grow{flex:1}small{color:var(--mut)}h1{font-size:1.35rem;margin:4px 0 12px}
 .pr{background:var(--gold);color:#14213d;border-radius:99px;padding:1px 8px;font-size:13px;font-weight:700}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal button{padding:10px 0}.cal .done{background:var(--ac);color:#fff}.cal .sel{outline:3px solid var(--ink)}
-svg{width:100%;height:auto}
+svg{width:100%;height:auto}[hidden]{display:none!important}
 </style></head><body><main id="view"></main><nav id="nav"></nav>
 <script>
 const $=s=>document.querySelector(s),KEY='fitLog';
@@ -34,8 +34,14 @@ n.w=Math.max(n.w,top);for(const s of x.sets)n.reps[s.w]=Math.max(s.r,n.reps[s.w]
 flags[x.id]=f}return flags}
 const card=(x,f,del)=>`<div class="card"><div class="row"><b class="grow">${esc(x.name)}</b>${del?`<button data-del="${x.id}">Delete</button>`:''}</div>${describe(x)}<br><small>${nice(x.date)}</small> ${(f[x.id]||[]).map(t=>`<span class="pr">★ ${t}</span>`).join(' ')}</div>`;
 const num=(n,l,extra='')=>`<label>${l}<input name="${n}" type="number" inputmode="decimal" min="0" ${extra}></label>`;
+const BASE={strength:['Bench Press','Chest Press','Lat Pull Down','Shoulder Press','Dumbbell Lateral Raise','Bicep Curl','Triceps Press','Back Extension','Pec Fly','Seated Leg Press','Leg Extension','Seated Leg Curl','Hip Abductor','Hip Adductor','Calf Extension'],cardio:['Treadmill','Elliptical','Bike']};
+const own=()=>{try{return JSON.parse(localStorage.getItem(KEY+'Custom'))||[]}catch(e){return[]}};
+// built-in list plus anything you added or logged before, without duplicates
+function choices(kind){const seen=new Map();for(const n of[...BASE[kind],...[...own(),...db].filter(x=>x.kind===kind).map(x=>x.name)])if(!seen.has(n.toLowerCase()))seen.set(n.toLowerCase(),n);return[...seen.values()].sort((a,b)=>a.localeCompare(b))}
+const options=kind=>'<option value="">Choose an exercise</option>'+choices(kind).map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')+'<option value="+">+ Add new exercise…</option>';
 function logView(){return `<h1>Log exercise</h1>${msg}<form id="f"><label>Type<select name="kind"><option value="strength">Strength</option><option value="cardio">Cardio</option></select></label>
-<label>Exercise<input name="name" list="ex" required autocomplete="off" placeholder="e.g. Bench press"></label><datalist id="ex">${names().map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+<label>Exercise<select name="menu" required>${options('strength')}</select></label>
+<label id="new" hidden>New exercise name<input name="name" autocomplete="off"></label>
 <div id="last"></div><label>Date<input name="date" type="date" value="${sel}" required></label>
 <div id="st"><div class="row">${num('s','Sets','step="1"')}${num('r','Reps','step="1"')}${num('w','Weight (lb)','step="any"')}</div><button type="button" id="each" class="full">Change individual sets</button><div id="sets"></div></div>
 <div id="ca" class="row" hidden>${num('min','Time (min)','step="any"')}${num('km','Distance (km)','step="any"')}</div><p><button class="primary">Save exercise</button></p></form>`}
@@ -43,7 +49,10 @@ function wire(){const f=$('#f');
 const update=()=>{const c=f.kind.value==='cardio';$('#ca').hidden=!c;$('#st').hidden=c;
 const p=sorted().filter(x=>key(x)===f.kind.value+':'+f.name.value.trim().toLowerCase()&&x.date<=f.date.value).pop();
 $('#last').innerHTML=p?`<div class="card"><small>Last time, ${nice(p.date)}</small><br><b>${describe(p)}</b></div>`:''};
-f.name.oninput=f.date.onchange=f.kind.onchange=()=>{const m=names().find(x=>x.name.toLowerCase()===f.name.value.trim().toLowerCase());if(m&&document.activeElement===f.name)f.kind.value=m.kind;update()};
+f.name.oninput=f.date.onchange=update;
+f.menu.onchange=()=>{const add=f.menu.value==='+';$('#new').hidden=!add;f.name.value=add?'':f.menu.value;if(add)f.name.focus();update()};
+f.kind.onchange=()=>{f.menu.innerHTML=options(f.kind.value);f.name.value='';$('#new').hidden=true;update()};
+update();
 $('#each').onclick=()=>{const n=Math.min(+f.s.value||0,20);$('#sets').innerHTML=n?Array.from({length:n},(_,i)=>`<div class="row set"><b>${i+1}</b><label>Reps<input type="number" min="1" step="1" value="${f.r.value}"></label><label>lb<input type="number" min="0" step="any" value="${f.w.value||0}"></label></div>`).join(''):'<small>Enter the number of sets first.</small>'};
 f.s.oninput=f.r.oninput=f.w.oninput=()=>$('#sets').innerHTML='';
 f.onsubmit=e=>{e.preventDefault();const x={id:Date.now(),kind:f.kind.value,name:f.name.value.trim(),date:f.date.value};let ok=!!x.name;
@@ -52,6 +61,7 @@ else{const rows=[...document.querySelectorAll('.set')].map(d=>{const i=d.querySe
 x.sets=rows.length?rows:Array.from({length:Math.min(Math.floor(+f.s.value),50)},()=>({r:+f.r.value,w:+f.w.value}));
 ok=ok&&x.sets.length>0&&x.sets.every(s=>Number.isInteger(s.r)&&s.r>0&&s.w>=0)}
 if(!ok){alert(x.kind==='cardio'?'Enter a time or a distance.':'Enter an exercise, sets and reps.');return}
+const same=choices(x.kind).find(n=>n.toLowerCase()===x.name.toLowerCase());if(same)x.name=same;else try{localStorage.setItem(KEY+'Custom',JSON.stringify([...own(),{kind:x.kind,name:x.name}]))}catch(e){}
 db.push(x);save();sel=x.date;const got=records()[x.id];msg=`<div class="card">Saved ${esc(x.name)}. ${got.map(t=>`<span class="pr">★ ${t}</span>`).join(' ')}</div>`;render();scrollTo(0,0)}}
 function calView(){const y=month.getFullYear(),m=month.getMonth(),f=records(),have=new Set(db.map(x=>x.date));
 return `<div class="row"><button data-m="-1" aria-label="Previous month">‹</button><h1 class="grow" style="text-align:center">${month.toLocaleString('en-CA',{month:'long',year:'numeric'})}</h1><button data-m="1" aria-label="Next month">›</button></div><div class="cal">${[...'SMTWTFS'].map(d=>`<small>${d}</small>`).join('')}${'<span></span>'.repeat(new Date(y,m,1).getDay())}${Array.from({length:new Date(y,m+1,0).getDate()},(_,i)=>{const k=iso(new Date(y,m,i+1));return`<button data-day="${k}" class="${have.has(k)?'done':''} ${k===sel?'sel':''}">${i+1}</button>`}).join('')}</div><h1>${nice(sel)}</h1>${sorted().filter(x=>x.date===sel).map(x=>card(x,f,1)).join('')||'<small>No exercises on this day.</small>'}`}
