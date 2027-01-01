@@ -1,0 +1,78 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fit Log</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#14213d">
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--ink:#14213d;--mut:#5b647a;--line:#dce1ea;--ac:#c2410c;--gold:#ffd166}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px 12px 100px}
+nav{position:fixed;inset:auto 0 0 0;display:flex;background:var(--ink);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;border:0;color:#fff}nav .on{background:var(--ac)}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px;min-width:0}
+.primary{background:var(--ac);color:#fff;border:0;width:100%;font-weight:700}
+label{display:block;margin-bottom:10px;flex:1}label input,label select,.full{display:block;width:100%}.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}.grow{flex:1}small{color:var(--mut)}h1{font-size:1.35rem;margin:4px 0 12px}
+.pr{background:var(--gold);color:#14213d;border-radius:99px;padding:1px 8px;font-size:13px;font-weight:700}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal button{padding:10px 0}.cal .done{background:var(--ac);color:#fff}.cal .sel{outline:3px solid var(--ink)}
+svg{width:100%;height:auto}
+</style></head><body><main id="view"></main><nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s),KEY='fitLog';
+let db=[],msg='';try{const r=localStorage.getItem(KEY);if(r)try{db=JSON.parse(r)}catch(e){localStorage.setItem(KEY+'Damaged',r)}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Could not save. Download a backup now.')}};
+const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),key=x=>x.kind+':'+x.name.toLowerCase();
+const nice=d=>new Date(d+'T12:00').toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+let tab='Log',sel=iso(new Date()),month=new Date(),pick='';
+const sorted=()=>[...db].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+const names=()=>[...new Map(sorted().map(x=>[key(x),x])).values()];
+const describe=x=>x.kind==='cardio'?`${x.min} min, ${x.km} km`:x.sets.every(s=>s.r===x.sets[0].r&&s.w===x.sets[0].w)?`${x.sets.length} × ${x.sets[0].r} at ${x.sets[0].w} lb`:x.sets.map(s=>`${s.r} at ${s.w} lb`).join(', ');
+// personal records, worked out in date order; a first session is never flagged
+function records(){const best={},flags={};for(const x of sorted()){const k=key(x),b=best[k],f=[];
+if(x.kind==='cardio'){if(b){if(x.km>b.km)f.push('Longest distance');if(x.min>b.min)f.push('Longest time')}best[k]={km:Math.max(x.km,b?b.km:0),min:Math.max(x.min,b?b.min:0)}}
+else{const n=b||{w:0,reps:{}},top=Math.max(...x.sets.map(s=>s.w));if(b&&top>b.w)f.push('Heaviest weight');
+if(x.sets.some(s=>n.reps[s.w]!==undefined&&s.r>n.reps[s.w]))f.push('Rep record');
+n.w=Math.max(n.w,top);for(const s of x.sets)n.reps[s.w]=Math.max(s.r,n.reps[s.w]||0);best[k]=n}
+flags[x.id]=f}return flags}
+const card=(x,f,del)=>`<div class="card"><div class="row"><b class="grow">${esc(x.name)}</b>${del?`<button data-del="${x.id}">Delete</button>`:''}</div>${describe(x)}<br><small>${nice(x.date)}</small> ${(f[x.id]||[]).map(t=>`<span class="pr">★ ${t}</span>`).join(' ')}</div>`;
+const num=(n,l,extra='')=>`<label>${l}<input name="${n}" type="number" inputmode="decimal" min="0" ${extra}></label>`;
+function logView(){return `<h1>Log exercise</h1>${msg}<form id="f"><label>Type<select name="kind"><option value="strength">Strength</option><option value="cardio">Cardio</option></select></label>
+<label>Exercise<input name="name" list="ex" required autocomplete="off" placeholder="e.g. Bench press"></label><datalist id="ex">${names().map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>
+<div id="last"></div><label>Date<input name="date" type="date" value="${sel}" required></label>
+<div id="st"><div class="row">${num('s','Sets','step="1"')}${num('r','Reps','step="1"')}${num('w','Weight (lb)','step="any"')}</div><button type="button" id="each" class="full">Change individual sets</button><div id="sets"></div></div>
+<div id="ca" class="row" hidden>${num('min','Time (min)','step="any"')}${num('km','Distance (km)','step="any"')}</div><p><button class="primary">Save exercise</button></p></form>`}
+function wire(){const f=$('#f');
+const update=()=>{const c=f.kind.value==='cardio';$('#ca').hidden=!c;$('#st').hidden=c;
+const p=sorted().filter(x=>key(x)===f.kind.value+':'+f.name.value.trim().toLowerCase()&&x.date<=f.date.value).pop();
+$('#last').innerHTML=p?`<div class="card"><small>Last time, ${nice(p.date)}</small><br><b>${describe(p)}</b></div>`:''};
+f.name.oninput=f.date.onchange=f.kind.onchange=()=>{const m=names().find(x=>x.name.toLowerCase()===f.name.value.trim().toLowerCase());if(m&&document.activeElement===f.name)f.kind.value=m.kind;update()};
+$('#each').onclick=()=>{const n=Math.min(+f.s.value||0,20);$('#sets').innerHTML=n?Array.from({length:n},(_,i)=>`<div class="row set"><b>${i+1}</b><label>Reps<input type="number" min="1" step="1" value="${f.r.value}"></label><label>lb<input type="number" min="0" step="any" value="${f.w.value||0}"></label></div>`).join(''):'<small>Enter the number of sets first.</small>'};
+f.s.oninput=f.r.oninput=f.w.oninput=()=>$('#sets').innerHTML='';
+f.onsubmit=e=>{e.preventDefault();const x={id:Date.now(),kind:f.kind.value,name:f.name.value.trim(),date:f.date.value};let ok=!!x.name;
+if(x.kind==='cardio'){x.min=+f.min.value;x.km=+f.km.value;ok=ok&&x.min>=0&&x.km>=0&&(x.min>0||x.km>0)}
+else{const rows=[...document.querySelectorAll('.set')].map(d=>{const i=d.querySelectorAll('input');return{r:+i[0].value,w:+i[1].value}});
+x.sets=rows.length?rows:Array.from({length:Math.min(Math.floor(+f.s.value),50)},()=>({r:+f.r.value,w:+f.w.value}));
+ok=ok&&x.sets.length>0&&x.sets.every(s=>Number.isInteger(s.r)&&s.r>0&&s.w>=0)}
+if(!ok){alert(x.kind==='cardio'?'Enter a time or a distance.':'Enter an exercise, sets and reps.');return}
+db.push(x);save();sel=x.date;const got=records()[x.id];msg=`<div class="card">Saved ${esc(x.name)}. ${got.map(t=>`<span class="pr">★ ${t}</span>`).join(' ')}</div>`;render();scrollTo(0,0)}}
+function calView(){const y=month.getFullYear(),m=month.getMonth(),f=records(),have=new Set(db.map(x=>x.date));
+return `<div class="row"><button data-m="-1" aria-label="Previous month">‹</button><h1 class="grow" style="text-align:center">${month.toLocaleString('en-CA',{month:'long',year:'numeric'})}</h1><button data-m="1" aria-label="Next month">›</button></div><div class="cal">${[...'SMTWTFS'].map(d=>`<small>${d}</small>`).join('')}${'<span></span>'.repeat(new Date(y,m,1).getDay())}${Array.from({length:new Date(y,m+1,0).getDate()},(_,i)=>{const k=iso(new Date(y,m,i+1));return`<button data-day="${k}" class="${have.has(k)?'done':''} ${k===sel?'sel':''}">${i+1}</button>`}).join('')}</div><h1>${nice(sel)}</h1>${sorted().filter(x=>x.date===sel).map(x=>card(x,f,1)).join('')||'<small>No exercises on this day.</small>'}`}
+function chart(list,label,val){const v=list.map(val),max=Math.max(...v,1),X=i=>v.length<2?160:20+i*280/(v.length-1),Y=n=>110-n/max*90;
+return `<div class="card"><b>${label}</b><svg viewBox="0 0 320 132" role="img" aria-label="${label}"><polyline fill="none" stroke="var(--ac)" stroke-width="3" points="${v.map((n,i)=>X(i)+','+Y(n)).join(' ')}"/>${v.map((n,i)=>`<circle cx="${X(i)}" cy="${Y(n)}" r="3" fill="var(--ac)"/>`).join('')}<g font-size="10" fill="var(--mut)"><text x="4" y="12">Max ${Math.round(max*100)/100}</text><text x="4" y="128">${list[0].date}</text><text x="316" y="128" text-anchor="end">${list[list.length-1].date}</text></g></svg><small>Latest: ${Math.round(v[v.length-1]*100)/100}. Change since first: ${Math.round((v[v.length-1]-v[0])*100)/100}</small></div>`}
+function progView(){const all=names();if(!all.length)return'<h1>Progress</h1><small>Log an exercise to see progress.</small>';
+if(!all.some(x=>key(x)===pick))pick=key(all[0]);const l=sorted().filter(x=>key(x)===pick),f=records();let c;
+if(l[0].kind==='cardio')c=chart(l,'Distance (km)',x=>x.km)+chart(l,'Time (min)',x=>x.min);
+else if(l.every(x=>x.sets.every(s=>!s.w)))c=chart(l,'Total reps',x=>x.sets.reduce((a,s)=>a+s.r,0))+chart(l,'Best set (reps)',x=>Math.max(...x.sets.map(s=>s.r)));
+else c=chart(l,'Top weight (lb)',x=>Math.max(...x.sets.map(s=>s.w)));
+return `<h1>Progress</h1><select id="pick" class="full">${all.map(x=>`<option value="${esc(key(x))}" ${key(x)===pick?'selected':''}>${esc(x.name)}${x.kind==='cardio'?' (cardio)':''}</option>`).join('')}</select>${c}${l.reverse().map(x=>card(x,f,1)).join('')}`}
+const backupView=()=>'<h1>Backup</h1><p>Your records stay on this device. Download a backup often. Loading one replaces everything here.</p><button id="down" class="primary">Download backup</button><p><label>Load a backup file<input type="file" id="file" accept=".json"></label></p>';
+function render(){$('#nav').innerHTML=['Log','Calendar','Progress','Backup'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('');
+$('#view').innerHTML={Log:logView,Calendar:calView,Progress:progView,Backup:backupView}[tab]();if(tab==='Log')wire()}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.tab){tab=d.tab;msg=''}else if(d.day)sel=d.day;else if(d.m){month=new Date(month.getFullYear(),month.getMonth()+ +d.m,1);sel=iso(month)}
+else if(d.del){if(!confirm('Delete this entry?'))return;db=db.filter(x=>x.id!=d.del);save()}
+else if(b.id==='down'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='fitlog-backup-'+iso(new Date())+'.json';a.click();return}
+else return;render()});
+document.addEventListener('change',async e=>{if(e.target.id==='pick'){pick=e.target.value;render()}
+if(e.target.id==='file'&&e.target.files[0])try{const n=JSON.parse(await e.target.files[0].text());if(!Array.isArray(n)||!n.every(x=>x.name&&x.date&&(x.sets||x.kind==='cardio')))throw 0;if(!confirm('Replace all records with this backup?'))return;db=n;save();alert('Backup loaded.')}catch(x){alert('That is not a Fit Log backup.')}});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();
+</script></body></html>
